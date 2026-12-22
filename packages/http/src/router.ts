@@ -15,7 +15,7 @@ import { InjectorContext, InjectorModule } from '@deepkit/injector';
 import { Logger, LoggerInterface } from '@deepkit/logger';
 import { HttpControllers } from './controllers.js';
 import { MiddlewareRegistry, MiddlewareRegistryEntry } from '@deepkit/app';
-import { HttpMiddlewareConfig, HttpMiddlewareFn } from './middleware.js';
+import { HttpMiddlewareConfig, HttpMiddlewareFn, HttpMiddlewareRoute } from './middleware.js';
 
 //@ts-ignore
 import { parseQueryString } from './query-string.js';
@@ -233,6 +233,23 @@ export interface RouteParameterResolverContext {
     type: ReflectionParameter;
 }
 
+function matchesMiddlewareRoute(route: HttpMiddlewareRoute, routeConfig: RouteConfig, fullPath: string): boolean {
+    if (route.httpMethod && !routeConfig.httpMethods.includes(route.httpMethod)) return false;
+
+    if (route.category && route.category !== routeConfig.category) return false;
+    if (route.excludeCategory && route.excludeCategory === routeConfig.category) return false;
+
+    if (route.group && !routeConfig.groups.includes(route.group)) return false;
+    if (route.excludeGroup && routeConfig.groups.includes(route.excludeGroup)) return false;
+
+    if (route.path || route.pathRegExp) {
+        if (!route.pathRegExp && route.path) route.pathRegExp = new RegExp('^' + route.path.replace(/\*/g, '.*') + '$');
+        if (route.pathRegExp && !route.pathRegExp.test(fullPath)) return false;
+    }
+
+    return true;
+}
+
 function filterMiddlewaresForRoute(middlewareRawConfigs: MiddlewareRegistryEntry[], routeConfig: RouteConfig, fullPath: string): {
     config: HttpMiddlewareConfig,
     module: InjectorModule<any>
@@ -288,20 +305,8 @@ function filterMiddlewaresForRoute(middlewareRawConfigs: MiddlewareRegistryEntry
             }
         }
 
-        for (const route of v.config.routes) {
-            if (route.httpMethod && !routeConfig.httpMethods.includes(route.httpMethod)) return false;
-
-            if (route.category && route.category !== routeConfig.category) return false;
-            if (route.excludeCategory && route.excludeCategory === routeConfig.category) return false;
-
-            if (route.group && !routeConfig.groups.includes(route.group)) return false;
-            if (route.excludeGroup && routeConfig.groups.includes(route.excludeGroup)) return false;
-
-            if (route.path || route.pathRegExp) {
-                if (!route.pathRegExp && route.path) route.pathRegExp = new RegExp('^' + route.path.replace(/\*/g, '.*') + '$');
-                if (route.pathRegExp && !route.pathRegExp.test(fullPath)) return false;
-            }
-        }
+        if (v.config.routes.length && !v.config.routes.some(route => matchesMiddlewareRoute(route, routeConfig, fullPath))) return false;
+        if (v.config.excludeRoutes.some(route => matchesMiddlewareRoute(route, routeConfig, fullPath))) return false;
 
         return true;
     }) as { config: HttpMiddlewareConfig, module: any }[];
