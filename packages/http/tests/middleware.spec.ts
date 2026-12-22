@@ -275,6 +275,57 @@ test('middleware for routes', async () => {
     }
 });
 
+test('middleware for several routes', async () => {
+    class MyController {
+        @http.GET('/admin/users')
+        adminUsers() {
+            return 'users';
+        }
+
+        @http.GET('/billing/invoices')
+        billingInvoices() {
+            return 'invoices';
+        }
+
+        @http.POST('/billing/invoices')
+        createInvoice() {
+            return 'created';
+        }
+
+        @http.GET('/public/info')
+        publicInfo() {
+            return 'info';
+        }
+    }
+
+    const httpKernel = createHttpKernel([MyController], [], [], [
+        httpMiddleware.for((req, res, next) => {
+            res.setHeader('middleware_for', '1');
+            next();
+        }).forRoutes({ path: '/admin/*' }, { path: '/billing/*', httpMethod: 'POST' }),
+        httpMiddleware.for((req, res, next) => {
+            res.setHeader('middleware_exclude', '1');
+            next();
+        }).excludeRoutes({ path: '/public/*' }, { path: '/billing/*', httpMethod: 'POST' }),
+    ]);
+
+    const adminUsers = await httpKernel.request(HttpRequest.GET('/admin/users'));
+    expect(adminUsers.getHeader('middleware_for')).toEqual('1');
+    expect(adminUsers.getHeader('middleware_exclude')).toEqual('1');
+
+    const billingInvoices = await httpKernel.request(HttpRequest.GET('/billing/invoices'));
+    expect(billingInvoices.getHeader('middleware_for')).toEqual(undefined);
+    expect(billingInvoices.getHeader('middleware_exclude')).toEqual('1');
+
+    const createInvoice = await httpKernel.request(HttpRequest.POST('/billing/invoices'));
+    expect(createInvoice.getHeader('middleware_for')).toEqual('1');
+    expect(createInvoice.getHeader('middleware_exclude')).toEqual(undefined);
+
+    const publicInfo = await httpKernel.request(HttpRequest.GET('/public/info'));
+    expect(publicInfo.getHeader('middleware_for')).toEqual(undefined);
+    expect(publicInfo.getHeader('middleware_exclude')).toEqual(undefined);
+});
+
 test('middleware timeout', async () => {
     let lateNext: (() => void) | undefined;
     const httpKernel = createHttpKernel([Controller], [], [], [httpMiddleware.for((req, res, next) => {
